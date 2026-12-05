@@ -1,0 +1,116 @@
+/* 全局样式：三套界面共用的设计变量与基础重置。 */
+
+:root {
+  /* 主色（工作时）用青绿，休息时用偏冷的蓝紫，一眼就能分清两种状态。 */
+  --bg: #14151a;
+  --bg-raised: #1c1e25;
+  --accent: #3ddc84;
+  --accent-soft: rgba(61, 220, 132, 0.14);
+  --rest: #7aa2ff;
+  --rest-soft: rgba(122, 162, 255, 0.14);
+  --text: #f2f4f7;
+  --text-muted: #98a1b0;
+  --border: rgba(255, 255, 255, 0.08);
+  --danger: #ff6b6b;
+
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+  /* 窗口是自绘标题栏，整页都不该有文本选区高亮（除了数字输入框）。 */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* 细滚动条，避免设置面板出现一条很粗的系统滚动条。 */
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+/* 通用按钮：主按钮青绿实心，次按钮描边。 */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 52px;
+  padding: 0 22px;
+  border-radius: 14px;
+  font-size: 17px;
+  font-weight: 600;
+  transition: transform 120ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+
+.btn:active {
+  transform: scale(0.98);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #0b2417;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #4ce893;
+}
+
+.btn-ghost {
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* 尊重系统的「减少动态效果」设置：关掉所有动画。 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

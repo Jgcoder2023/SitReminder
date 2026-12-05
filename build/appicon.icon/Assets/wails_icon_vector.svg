@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SitReminder 图标的 macOS Icon Composer 矢量素材。
+
+  造型与 Windows 的 appicon.png 完全一致：
+    · 圆形 = 计时用的进度环，正上方留一道缺口（表示「一圈还没走完」）
+    · 中间的椅子 = 「久坐」，也正是这个软件要提醒你离开的东西
+
+  Icon Composer 会用自己的填充色覆盖这里的颜色，
+  所以这里只描述形状，统一使用白色描边；实际观感由 icon.json 里的
+  背景渐变 / 高光 / 阴影决定。
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <!-- 进度环：中心 (512,528)，半径 300，从 -58° 顺时针画 296°，顶部留 64° 缺口 -->
+  <path
+    d="M670.97,273.61 A300,300 0 1 1 353.03,273.61"
+    stroke="#ffffff"
+    stroke-width="46"
+    stroke-linecap="round"
+  />
+
+  <!-- 椅子：靠背 + 坐面 -->
+  <path
+    d="M367.0,330.8 L364.1,528.0 L639.6,528.0"
+    stroke="#ffffff"
+    stroke-width="61"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- 椅子：两条腿 -->
+  <path
+    d="M413.4,528.0 L413.4,719.4"
+    stroke="#ffffff"
+    stroke-width="55"
+    stroke-linecap="round"
+  />
+  <path
+    d="M610.6,528.0 L610.6,719.4"
+    stroke="#ffffff"
+    stroke-width="55"
+    stroke-linecap="round"
+  />
+</svg>
