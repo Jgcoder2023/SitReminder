@@ -13,6 +13,7 @@ import {
   connect,
   continueWork,
   dismissNotice,
+  hasUpdate,
   hideToTray,
   notice,
   quitApp,
@@ -147,7 +148,10 @@ onMounted(() => {
 <template>
   <div class="view">
     <TitleBar>
-      <button class="win-btn" title="设置" @click="showSettings = true">⚙</button>
+      <button class="win-btn gear" :title="hasUpdate() ? '设置（有新版本可用）' : '设置'" @click="showSettings = true">
+        ⚙
+        <span v-if="hasUpdate()" class="dot" />
+      </button>
       <button
         class="win-btn"
         :title="state.trayAvailable ? '关闭窗口（隐藏到托盘，计时继续）' : '关闭窗口（会退出程序）'"
@@ -227,6 +231,22 @@ onMounted(() => {
 .win-btn:hover {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text);
+}
+
+/* 有新版本时，齿轮右上角点一个小红点，不打扰但看得见 */
+.win-btn.gear {
+  position: relative;
+}
+
+.dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff6b6b;
+  box-shadow: 0 0 0 2px var(--bg);
 }
 
 .stage {

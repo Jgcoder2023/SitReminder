@@ -17,6 +17,7 @@ import (
 
 	"sitreminder/internal/config"
 	"sitreminder/internal/platform"
+	"sitreminder/internal/update"
 )
 
 //go:embed all:frontend/dist
@@ -64,6 +65,14 @@ func main() {
 
 	svc := newTimerService(cfg, timeUnit)
 
+	// 3.5 自更新。
+	//
+	// 更新源是 Gitee（国内访问稳定），owner/repo 写在 internal/update/version.go 里；
+	// SITREMMINDER_UPDATE_API 可以临时指向镜像或本地假服务，方便调试与端到端测试；
+	// 仓库是私有的才需要 SITREMMINDER_UPDATE_TOKEN（Gitee 私人令牌，只需读权限）。
+	updateManager := update.NewManager(update.NewGitee("", "", os.Getenv("SITREMMINDER_UPDATE_TOKEN"), os.Getenv("SITREMMINDER_UPDATE_API")))
+	updateSvc := newUpdateService(updateManager)
+
 	// 4. 创建应用。
 	app := application.New(application.Options{
 		Name:        "SitReminder",
@@ -71,6 +80,7 @@ func main() {
 		Logger:      logger,
 		Services: []application.Service{
 			application.NewService(svc),
+			application.NewService(updateSvc),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -103,12 +113,18 @@ func main() {
 	// 5. 窗口与托盘（都必须在 Run() 之前准备好）。
 	u := newUI(app)
 	svc.attach(app, u)
+	updateSvc.attach(app, u)
+	if err := updateManager.Attach(app); err != nil {
+		// 更新器初始化失败不影响主功能：只记日志，设置页里会显示“更新不可用”。
+		slog.Warn("更新器初始化失败", "error", err)
+	}
 	setupTray(app, svc)
 	svc.startup()
 
-	// 6. 计时循环 + 托盘自检。
+	// 6. 计时循环 + 托盘自检 + 启动时静默检查更新。
 	go svc.run()
 	go traySelfCheck(svc)
+	go updateSvc.runStartupCheck()
 
 	// 7. 进入主循环。
 	if err := app.Run(); err != nil {

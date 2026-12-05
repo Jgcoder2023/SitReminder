@@ -9,6 +9,8 @@ import { reactive } from "vue"
 import { Events } from "@wailsio/runtime"
 
 import type { SettingsDTO, Snapshot } from "../../bindings/sitreminder/models"
+import type { Info as UpdateInfo } from "../../bindings/sitreminder/internal/update/models"
+import { State as UpdateState } from "../../bindings/sitreminder/internal/update/models"
 import {
   Acknowledge,
   ContinueWork,
@@ -23,11 +25,19 @@ import {
   Start,
   Stop,
 } from "../../bindings/sitreminder/timerservice"
+import {
+  CheckUpdate,
+  DownloadUpdate,
+  GetUpdateInfo,
+  RestartToUpdate,
+} from "../../bindings/sitreminder/updateservice"
 
 /** 后端广播状态变化时用的事件名，与 timer_service.go 里的 EventSnapshot 一致。 */
 const EVENT_SNAPSHOT = "sitreminder:snapshot"
 /** 后端发临时提示（黄条）用的事件名。 */
 const EVENT_NOTICE = "sitreminder:notice"
+/** 后端广播自更新状态用的事件名，与 internal/update/manager.go 的 EventUpdate 一致。 */
+const EVENT_UPDATE = "sitreminder:update"
 
 /** 初始状态：字段与 Go 里的 Snapshot 一一对应。 */
 const initialState = (): Snapshot => ({
@@ -55,6 +65,35 @@ export const state = reactive<Snapshot>(initialState())
 /** 临时提示（例如「设置已生效，但无法保存到配置文件」）。 */
 export const notice = reactive<{ text: string; at: number }>({ text: "", at: 0 })
 
+/**
+ * 自更新的状态快照。
+ *
+ * 它和计时的 state 分开：更新是低频、独立的一件事，混进 Snapshot 会让
+ * 后端每 100ms 的状态去重逻辑白白多比较十来个字段。
+ */
+export const updateInfo = reactive<UpdateInfo>({
+  currentVersion: "",
+  latestVersion: "",
+  notes: "",
+  publishedAt: "",
+  assetName: "",
+  size: 0,
+  downloaded: 0,
+  percent: 0,
+  state: UpdateState.StateIdle,
+  error: "",
+  checkedAt: "",
+})
+
+/** 有新版本可装时为 true，界面用它给「设置」齿轮加小红点。 */
+export function hasUpdate(): boolean {
+  return (
+    updateInfo.state === UpdateState.StateAvailable ||
+    updateInfo.state === UpdateState.StateDownloading ||
+    updateInfo.state === UpdateState.StateReady
+  )
+}
+
 let started = false
 
 /**
@@ -76,12 +115,23 @@ export async function connect(): Promise<void> {
     notice.at = Date.now()
   })
 
+  // 自更新：后端每推一次完整快照，前端整块覆盖即可（字段少、变化低频）。
+  Events.On(EVENT_UPDATE, (event: { data: UpdateInfo }) => {
+    if (event.data) Object.assign(updateInfo, event.data)
+  })
+
   // 先拉一次当前状态，避免首帧空白。
   try {
     const snapshot = await GetState()
     Object.assign(state, snapshot)
   } catch (err) {
     console.error("读取初始状态失败", err)
+  }
+
+  try {
+    Object.assign(updateInfo, await GetUpdateInfo())
+  } catch (err) {
+    console.error("读取更新状态失败", err)
   }
 }
 
@@ -140,4 +190,40 @@ export async function hideToTray(): Promise<void> {
 
 export async function quitApp(): Promise<void> {
   await QuitApp()
+}
+
+// --- 自更新 ---
+
+/**
+ * 手动检查一次更新。
+ *
+ * 后端把「网络失败」「没有发行版」这类结果都写进 info.error 里返回，
+ * 所以这里不需要 try/catch 去区分错误类型，界面只认 state/error 两个字段。
+ */
+export async function checkUpdate(): Promise<void> {
+  Object.assign(updateInfo, await CheckUpdate())
+}
+
+/** 下载更新包。进度由后端通过事件推过来，这里只管等最终结果。 */
+export async function downloadUpdate(): Promise<void> {
+  Object.assign(updateInfo, await DownloadUpdate())
+}
+
+/**
+ * 重启并安装。
+ *
+ * 正常情况进程会在替换完成后退出并重新拉起，这个 Promise 永远不会 resolve；
+ * 能走回来只说明 helper 没起来，把错误抛给调用方显示。
+ */
+export async function restartToUpdate(): Promise<void> {
+  try {
+    await RestartToUpdate()
+  } catch (err) {
+    // 后端已经把可读的原因写进快照（例如“更新包已放到 xxx，手动覆盖即可”），
+    // 这里只兜底那些连后端都没来得及记录的情况。
+    if (!updateInfo.error) {
+      updateInfo.error = String((err as Error)?.message ?? err)
+    }
+    throw err
+  }
 }

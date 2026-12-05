@@ -6,7 +6,16 @@
 import { computed, onMounted, reactive, ref } from "vue"
 
 import type { SettingsDTO } from "../../bindings/sitreminder/models"
-import { loadSettings, saveSettings, state } from "../lib/session"
+import { State as UpdateState } from "../../bindings/sitreminder/internal/update/models"
+import {
+  checkUpdate,
+  downloadUpdate,
+  loadSettings,
+  restartToUpdate,
+  saveSettings,
+  state,
+  updateInfo,
+} from "../lib/session"
 
 const emit = defineEmits<{ (e: "close"): void }>()
 
@@ -103,6 +112,62 @@ async function save() {
 }
 
 onMounted(load)
+
+// --- 软件更新 ---
+
+/** 检查中/下载中都算“忙”，按钮要禁用，防止连点。 */
+const updateBusy = computed(
+  () => updateInfo.state === UpdateState.StateChecking || updateInfo.state === UpdateState.StateDownloading,
+)
+
+/** 更新那一行的状态文案：直接把后端的阶段翻译成人话。 */
+const updateStatus = computed(() => {
+  switch (updateInfo.state) {
+    case UpdateState.StateChecking:
+      return "正在检查…"
+    case UpdateState.StateUpToDate:
+      return "已是最新版本"
+    case UpdateState.StateAvailable:
+      return `发现新版本 ${updateInfo.latestVersion}`
+    case UpdateState.StateDownloading:
+      return `正在下载 ${updateInfo.percent}%`
+    case UpdateState.StateReady:
+      return "下载完成，重启后生效"
+    case UpdateState.StateError:
+      return updateInfo.error || "检查失败"
+    default:
+      return "还没有检查过"
+  }
+})
+
+/** 有可下载的新版本 / 已经准备好重启，各自控制一个按钮的显示。 */
+const updateAvailable = computed(() => updateInfo.state === UpdateState.StateAvailable)
+const updateReady = computed(() => updateInfo.state === UpdateState.StateReady)
+
+/** 把字节数换成 MB，进度那行只在下载时用到。 */
+function formatSize(bytes: number): string {
+  if (!bytes) return ""
+  const mb = bytes / (1024 * 1024)
+  if (mb >= 1) return `${mb.toFixed(1)} MB`
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+async function onCheckUpdate() {
+  await checkUpdate()
+}
+
+async function onDownloadUpdate() {
+  await downloadUpdate()
+}
+
+async function onRestartToUpdate() {
+  try {
+    await restartToUpdate()
+  } catch {
+    // 后端已经把可读原因写进 updateInfo.error（并推了事件），这里不用再拼一遍，
+    // 只是把 promise 的 rejection 吃掉，避免控制台出现未捕获异常。
+  }
+}
 </script>
 
 <template>
@@ -177,6 +242,37 @@ onMounted(load)
             <span class="knob" />
           </span>
         </label>
+
+        <section class="update">
+          <div class="update-head">
+            <div class="field-text">
+              <span class="label">软件更新</span>
+              <span class="hint">{{ updateStatus }}</span>
+            </div>
+            <span class="version">v{{ updateInfo.currentVersion || "—" }}</span>
+          </div>
+
+          <div v-if="updateInfo.state === UpdateState.StateDownloading" class="bar">
+            <span :style="{ width: `${updateInfo.percent}%` }" />
+          </div>
+
+          <p v-if="updateAvailable && updateInfo.notes" class="notes">{{ updateInfo.notes }}</p>
+          <p v-if="updateInfo.state === UpdateState.StateDownloading && updateInfo.size" class="notes">
+            {{ formatSize(updateInfo.downloaded) }} / {{ formatSize(updateInfo.size) }}
+          </p>
+
+          <div class="update-actions">
+            <button class="btn btn-ghost small" :disabled="updateBusy" @click="onCheckUpdate">
+              {{ updateBusy ? "请稍候…" : "检查更新" }}
+            </button>
+            <button v-if="updateAvailable" class="btn btn-primary small" @click="onDownloadUpdate">
+              下载并安装
+            </button>
+            <button v-if="updateReady" class="btn btn-primary small" @click="onRestartToUpdate">
+              立即重启
+            </button>
+          </div>
+        </section>
 
         <p v-if="error" class="error">{{ error }}</p>
       </template>
@@ -420,5 +516,72 @@ onMounted(load)
   flex: 1;
   height: 46px;
   font-size: 15px;
+}
+
+/* --- 软件更新 --- */
+
+.update {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+}
+
+.update-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.version {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* 下载进度条：宽度由 percent 驱动，不用单独做动画 */
+.bar {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 160ms linear;
+}
+
+.notes {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  max-height: 96px;
+  overflow: auto;
+}
+
+.update-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.btn.small {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+  border-radius: 10px;
 }
 </style>

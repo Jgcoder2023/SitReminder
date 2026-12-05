@@ -103,6 +103,8 @@ tray.go                     系统托盘（两项菜单）
 internal/timer/             纯倒计时状态机（有单元测试，不依赖 Wails）
 internal/config/            配置读写（含目录兜底与原子写）
 internal/autostart/         开机自启（Windows 注册表/计划任务、macOS LaunchAgent、Linux XDG autostart）
+internal/update/            自更新：Gitee Releases provider + 版本号比较 + 状态快照
+update_service.go           绑定给前端的更新入口（检查/下载/重启），含超时与失败兜底
 internal/platform/          平台差异：窗口材质、提示音、原生对话框、提权重启、托盘可用性检测
 frontend/src/               Vue 3 界面：按 hash 分流到 #/main、#/prompt、#/overlay
 ```
@@ -123,6 +125,73 @@ frontend/src/               Vue 3 界面：按 hash 分流到 #/main、#/prompt�
 需要说明的是：这不是真锁屏。「强制休息」只是一个铺满每块屏幕、置顶、无边框的窗口，任务管理器或 `Alt+Tab` 仍然能绕开它——这是个提醒工具，不是管控工具。
 
 Wails 不能跨平台交叉编译，macOS 版本要在 Mac 上构建。
+
+## 自动更新
+
+软件内置「应用内更新」，更新源是 **Gitee 的发行版（Releases）**，不是 GitHub——国内直连 Gitee 基本不用等。
+
+### 机制
+
+| 环节 | 由谁负责 |
+| --- | --- |
+| 列出可用版本、挑出最新的正式版、按平台/架构选附件 | `internal/update/gitee.go`（我们自己写的 provider） |
+| 版本号比较（`v0.2.0` > `v0.1.0`，预发布 < 正式版） | `internal/update/semver.go` |
+| 下载、流式 sha256 校验、解压、落盘 | Wails 的 `pkg/updater` |
+| 替换正在运行的 exe 并重启 | Wails 的 helper 进程（同一个 exe 兼作 helper） |
+| 进度/结果推给界面 | `internal/update/manager.go` 发 `sitreminder:update` 事件 |
+
+几个刻意的取舍：
+
+- **只认正式版**。发行版里勾了「预发布」的一律不参与自动更新，避免半成品被自动装给用户。
+- **只查不装**。启动 25 秒后会静默查一次，有新版本只在右下角弹一条黄条，装不装由用户点。
+- **优先选 `.exe`**。Windows 上 zip 也能更新，但少一层解压就少一个出错点；macOS 必须用 zip（`.app` 要打包）。
+- **摘要校验**。发行版里同时上传 `sha256sums.txt`（`sha256sum` 的输出），下载后校验字节完整性；没传也不会拒绝更新，只是少一层保护。
+
+### 发布一个新版本
+
+1. 改版本号，两处要一致且**新版本必须更大**：
+   - `internal/update/version.go` 的 `Version`
+   - `build/config.yml` 里 `info.version`
+2. `wails3 build`，产物在 `bin\sitreminder.exe`。
+3. 算摘要并一起上传：
+
+   ```powershell
+   cd bin
+   Rename-Item sitreminder.exe SitReminder.exe        # 附件名建议带平台，例如 SitReminder-windows-amd64.exe
+   (Get-FileHash SitReminder.exe -Algorithm SHA256).Hash.ToLower() + "  SitReminder.exe" |
+     Set-Content -Encoding ascii sha256sums.txt
+   ```
+
+4. 打开 <https://gitee.com/gongji/SitReminder/releases> → 新建发行版：
+   - **标签**：`v0.2.0`（必须以 `v` 开头，且与第 1 步的版本号一致；程序按标签比版本）
+   - **不要**勾「预发布」
+   - 附件：`SitReminder.exe`（或 `SitReminder-windows-amd64.exe`）与 `sha256sums.txt`
+5. 客户端「设置 → 软件更新 → 检查更新」即可看到。
+
+如果仓库是私有的，需要给读权限的私人令牌：设置环境变量 `SITREMMINDER_UPDATE_TOKEN` 后启动即可（公开仓库留空）。
+
+### 调试与验证
+
+- `SITREMMINDER_UPDATE_API` 可以把接口前缀指到别处（镜像、本地假服务）。
+- `cmd/fakerelease` 就是个本地假 Gitee，它把当前 exe 当成 `v9.9.9` 发布出去，用来端到端跑通「检查 → 下载 → 校验 → 重启」：
+
+  ```powershell
+  go run ./cmd/fakerelease -addr 127.0.0.1:18080 -file bin/sitreminder.exe
+  $env:SITREMMINDER_UPDATE_API = "http://127.0.0.1:18080"
+  .\bin\sitreminder.exe
+  ```
+
+- 替换成功后，旧 exe 会被改名成 `sitreminder.exe.old`，暂存目录 `wails-update-*` 会在下次启动时被清理。
+
+### 更新失败时
+
+| 现象 | 原因与处理 |
+| --- | --- |
+| 「连不上更新服务器」 | 断网/代理/防火墙拦了 Gitee；先用浏览器打开 releases 页确认能访问 |
+| 「Gitee 上没有找到可用的发行版」 | 还没发布，或者只传了 `.txt`/摘要文件 |
+| 「没有适合 windows/amd64 的安装包」 | 附件名里没有平台/架构关键字，或者只传了别的平台的包 |
+| 「没有权限在程序所在目录写入」 | 程序装在 `Program Files` 之类只读目录；以管理员身份运行，或换个可写目录 |
+| 「系统不允许自动替换」 | 进程被放进了不允许脱离的作业对象（从终端、IDE、某些启动器启动时会这样）。程序会把更新包复制成 `sitreminder-update.exe`，关掉程序后手动覆盖即可；从资源管理器双击启动则不会有这个问题 |
 
 ## 排障
 
