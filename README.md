@@ -38,6 +38,19 @@ wails3 build
 
 产物在 `bin/`。
 
+### macOS：`wails3 build` 只生成裸可执行文件
+
+在 macOS 上 `wails3 build` 只编译出 `bin/sitreminder`，**不会**生成 `.app`。裸 Mach-O 双击时 Finder 会用「终端」打开（就是那个黑框），启动台/聚焦也搜不到它——启动台只索引 `.app`。
+
+要得到能双击、有图标、能被启动台索引的应用：
+
+```bash
+wails3 package                              # 生成 bin/sitreminder.app（内部会先 build）
+cp -R bin/sitreminder.app /Applications/    # 放进「应用程序」后启动台即可搜到
+```
+
+> 如果 `.app` 打不开，先检查 `build/darwin/Info.plist` 里的 `CFBundleExecutable`：它必须等于 `Contents/MacOS/` 下的文件名（`sitreminder`）。若以 `.exe` 结尾，说明构建资源是在 Windows 上生成的（`build-assets` 在 Windows 上会自动补 `.exe`），在本机执行 `wails3 task common:update:build-assets` 重新生成即可。
+
 ### 测试模式（`RunMode = "dev"`）
 
 `main.go` 顶部的 `RunMode` 决定设置里的数字是分钟还是秒：
@@ -86,12 +99,14 @@ INFO 配置目录 path=E:\path\to\app\sitreminder-data
 
 ```bash
 cd build
-wails3 generate icons -input appicon.png -macfilename darwin/icons.icns -windowsfilename windows/icon.ico -iconcomposerinput appicon.icon -macassetdir darwin
+wails3 generate icons -input appicon.png -macfilename darwin/icons.icns -windowsfilename windows/icon.ico
 cd ..
-wails3 build
+wails3 package        # macOS：生成 .app；Windows 用 wails3 build
 ```
 
 > `wails3 build` 会自动跑 `common:generate:icons`，但它是按时间戳判断「是否需要重建」的——直接覆盖 `appicon.png` 时如果文件时间没变，图标不会更新，手动跑一次上面的命令最稳。
+
+> macOS 的图标只走 `build/darwin/icons.icns`。不要再用 Icon Composer 的 `.icon` 去生成 `build/darwin/Assets.car`：只要 `Info.plist` 里有 `CFBundleIconName`，系统就会优先用 `Assets.car`，它一旦不是用最新母版生成，图标就会变成旧的/灰色的模板图标（本项目踩过这个坑）。
 
 ## 代码结构
 
