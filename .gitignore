@@ -10,3 +10,6 @@ build/ios/xcode/gen/
 build/android/overlay.json
 build/android/gen/
 .openidea
+
+# 本地发版备忘（只在本机用，不进版本库）
+发版流程.md

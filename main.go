@@ -31,7 +31,7 @@ var assets embed.FS
 //
 // 为什么用常量而不是环境变量：这是个编译期决定，不能因为用户机器上多了一个
 // 环境变量就把 45 分钟变成 45 秒。发布前把它改成 "pro" 即可。
-const RunMode = "dev"
+const RunMode = "pro"
 
 func main() {
 	// 1. 日志。
